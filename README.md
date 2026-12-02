@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="Slurm Monitor terminal dashboard banner" width="100%" />
+<img src="docs/assets/banner.svg" alt="Cluster Monitor terminal dashboard banner" width="100%" />
 
 [![Rust](https://img.shields.io/badge/Rust-1.88%2B-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Ratatui](https://img.shields.io/badge/Terminal_UI-Ratatui-5b8)](https://ratatui.rs/)
@@ -8,12 +8,12 @@
 [![OpenSSH](https://img.shields.io/badge/Connection-OpenSSH-3d7b57)](https://www.openssh.com/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**A read-only Slurm dashboard that runs in your terminal.** Inspect partition
+**A read-only cluster dashboard that runs in your terminal.** Inspect partition
 capacity, active queues, recent accounting, and node resources over OpenSSH.
 
-</div>
+> **Scheduler support:** for now, Cluster Monitor supports Slurm clusters only.
 
-![Slurm Monitor demo showing the rounded queue, summary, and selection panes](docs/assets/slurm-monitor.png)
+</div>
 
 ## Try the demo
 

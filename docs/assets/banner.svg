@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
-  <title id="title">Slurm Monitor</title>
-  <desc id="desc">A terminal dashboard for monitoring Slurm clusters over OpenSSH.</desc>
+  <title id="title">Cluster Monitor</title>
+  <desc id="desc">A terminal dashboard for monitoring HPC clusters over OpenSSH.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#101b24"/>
@@ -36,9 +36,9 @@
   </g>
 
   <g transform="translate(590 94)">
-    <text x="0" y="0" fill="#eef5ee" font-family="system-ui, sans-serif" font-size="53" font-weight="750" letter-spacing="-2">Slurm Monitor</text>
+    <text x="0" y="0" fill="#eef5ee" font-family="system-ui, sans-serif" font-size="53" font-weight="750" letter-spacing="-2">Cluster Monitor</text>
     <rect x="0" y="23" width="94" height="5" rx="2.5" fill="url(#accent)"/>
-    <text x="0" y="69" fill="#b1c1b4" font-family="system-ui, sans-serif" font-size="21">A native terminal dashboard for Slurm clusters.</text>
+    <text x="0" y="69" fill="#b1c1b4" font-family="system-ui, sans-serif" font-size="21">A native terminal dashboard for HPC clusters.</text>
     <text x="0" y="101" fill="#b1c1b4" font-family="system-ui, sans-serif" font-size="21">Read-only monitoring over your existing OpenSSH setup.</text>
     <g transform="translate(0 136)" font-family="monospace" font-size="14" font-weight="600">
       <rect width="120" height="34" rx="17" fill="#1a2c23" stroke="#3d614b"/><text x="60" y="22" text-anchor="middle" fill="#8ce0ae">LIVE QUEUE</text>

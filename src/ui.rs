@@ -115,7 +115,7 @@ fn pane(title: &str, focused: bool) -> Block<'static> {
 fn header(frame: &mut Frame<'_>, app: &mut App, area: Rect) {
     let [brand, cluster] = Layout::horizontal([Length(16), Fill(1)]).areas(area);
     frame.render_widget(
-        Line::from(vec![bold("slurm", ACCENT), muted(" monitor")]),
+        Line::from(vec![bold("cluster", ACCENT), muted(" monitor")]),
         brand,
     );
     let source = &app.sources[app.cluster].cluster;

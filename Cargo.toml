@@ -3,7 +3,7 @@ name = "cluster-monitor"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Read-only terminal monitor for Slurm clusters"
+description = "Read-only terminal monitor for HPC clusters (Slurm supported)"
 license = "MIT"
 
 [dependencies]
