@@ -290,7 +290,6 @@ pub struct Hits {
     pub cluster: Rect,
     pub menu: Option<(Rect, usize)>,
     pub selection: Rect,
-    pub heatmap: Vec<(Rect, usize)>,
     pub detail_scroll_limit: u16,
 }
 
@@ -703,13 +702,7 @@ impl App {
             }
             return;
         }
-        let heatmap_row = self
-            .hits
-            .heatmap
-            .iter()
-            .find(|(tile, _)| tile.contains(pos))
-            .map(|(_, index)| *index);
-        let over_records = self.hits.body.contains(pos) || heatmap_row.is_some();
+        let over_records = self.hits.body.contains(pos);
         match mouse.kind {
             MouseEventKind::ScrollUp if over_records => self.pane_mut().move_by(-3),
             MouseEventKind::ScrollDown if over_records => self.pane_mut().move_by(3),
@@ -728,9 +721,6 @@ impl App {
                 } else if self.hits.selection.contains(pos) {
                     self.editing = false;
                     self.open_detail();
-                } else if let Some(index) = heatmap_row {
-                    self.editing = false;
-                    self.pane_mut().table.select(Some(index));
                 } else if self.hits.body.contains(pos) {
                     self.editing = false;
                     let relative_row = (pos.y - self.hits.body.y) as usize;
@@ -853,64 +843,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn heatmap_brings_selection_into_view_and_clicks_select_the_table_row() {
+    async fn heatmap_shows_one_tile_per_node_of_the_selected_partition() {
         let (sender, _receiver) = mpsc::unbounded_channel();
         let mut app = App::new(crate::config::load(None, true).unwrap(), 0, sender);
         let snapshot = app.sources[0].snapshot(View::Overview).await.unwrap();
         app.receive(0, Update::Snapshot(View::Overview, Ok(snapshot)));
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        app.on_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
-        terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
-        assert!(
-            app.hits
-                .heatmap
+        let mut terminal = Terminal::new(TestBackend::new(132, 48)).unwrap();
+        for index in 0..app.pane().matches.len() {
+            app.pane_mut().table.select(Some(index));
+            terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+            let Some(Record::Partition(part)) = app.pane().selected() else {
+                panic!("Expected a partition");
+            };
+            let Some(Data::Overview { nodes, .. }) = &app.pane().data else {
+                panic!("Expected overview data");
+            };
+            let members = nodes
                 .iter()
-                .any(|(_, index)| Some(*index) == app.pane().table.selected())
-        );
-        let (card, index) = app.hits.heatmap[0];
-        app.on_mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: card.x + 1,
-            row: card.y,
-            modifiers: KeyModifiers::NONE,
-        });
-        assert_eq!(app.pane().table.selected(), Some(index));
-        app.on_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
-        app.paste("compute");
-        terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
-        assert_eq!(app.pane().matches.len(), 1);
-        assert_eq!(app.hits.heatmap.len(), 1);
-    }
-
-    #[tokio::test]
-    async fn heatmap_cards_align_for_partitions_with_different_node_counts() {
-        let (sender, _receiver) = mpsc::unbounded_channel();
-        let mut app = App::new(crate::config::load(None, true).unwrap(), 0, sender);
-        let mut snapshot = app.sources[0].snapshot(View::Overview).await.unwrap();
-        let Data::Overview { partitions, .. } = &mut snapshot.data else {
-            panic!("Expected partitions");
-        };
-        partitions[0].total = 754;
-        partitions[0].used = 44;
-        partitions[0].idle = 31;
-        partitions[0].other = 679;
-        partitions[1].total = 2;
-        partitions[1].used = 1;
-        partitions[1].idle = 1;
-        partitions[1].other = 0;
-        app.receive(0, Update::Snapshot(View::Overview, Ok(snapshot)));
-
-        let mut terminal = Terminal::new(TestBackend::new(132, 65)).unwrap();
-        terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
-        let screen = terminal.backend().to_string();
-        assert!(screen.contains("Share of each partition"));
-        assert!(screen.contains("90%") && screen.contains("50%"));
-        let cards = &app.hits.heatmap;
-        assert_eq!(cards.len(), app.pane().matches.len());
-        assert_eq!(cards[0].0.y, cards[1].0.y);
-        assert_eq!(cards[0].0.height, cards[1].0.height);
-        assert_eq!(cards[2].0.y - cards[0].0.y, cards[0].0.height + 1);
-        assert_terminal_colors(terminal.backend());
+                .filter(|node| node.partitions.contains(&part.name))
+                .count();
+            let screen = terminal.backend().to_string();
+            let tiles: usize = screen
+                .lines()
+                .skip_while(|line| !line.contains("Partition heatmap"))
+                .skip(3)
+                .map(|line| line.matches(['■', '□', '▧']).count())
+                .sum();
+            assert!(screen.contains(&part.name));
+            assert_eq!(tiles, members, "partition {}", part.name);
+        }
     }
 
     #[tokio::test]

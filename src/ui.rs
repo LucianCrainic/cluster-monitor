@@ -92,7 +92,7 @@ fn records_workspace(frame: &mut Frame<'_>, app: &mut App, area: Rect, show_prev
         let table_height = table_rows.clamp(7, usize::from(area.height) * 3 / 5) as u16;
         let [table, heatmap_area] = Layout::vertical([Length(table_height), Fill(1)]).areas(area);
         records_pane(frame, app, table);
-        app.hits.heatmap = heatmap::draw(frame, app.pane(), heatmap_area);
+        heatmap::draw(frame, app.pane(), heatmap_area);
     } else if show_preview && area.width >= 64 && area.height >= 22 {
         let [table, preview] = Layout::vertical([Fill(1), Length(10)]).areas(area);
         records_pane(frame, app, table);

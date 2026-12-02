@@ -1,52 +1,40 @@
-use std::ops::Range;
-
 use ratatui::{
     Frame,
     layout::{
         Constraint::{Fill, Length},
         Layout, Rect,
     },
+    style::Color,
     text::{Line, Span},
 };
 
-use super::{
-    ACCENT, AMBER, BLUE, GREEN, TEXT, bold, fg, inset, muted, nonempty, pane, partition_color,
-    partition_meter,
-};
+use super::{ACCENT, AMBER, BLUE, GREEN, bold, fg, inset, muted, nonempty, pane, partition_color};
 use crate::{
     app::{Pane, Record},
-    model::{Partition, quantity},
+    model::{Data, Node, NodeState, Partition, quantity},
 };
 
 const GLYPHS: [&str; 3] = ["■", "□", "▧"];
-const COLORS: [ratatui::style::Color; 3] = [BLUE, GREEN, AMBER];
+const COLORS: [Color; 3] = [BLUE, GREEN, AMBER];
 const LABELS: [&str; 3] = ["Used", "Idle", "Other"];
-const TILES_PER_ROW: usize = 8;
-const GRID_ROWS: u16 = 3;
-const CARD_HEIGHT: u16 = GRID_ROWS + 1;
-const FRAME_HEIGHT: u16 = 3;
+/// Glyph, a space, then the node name; cells are separated by this many spaces.
+const CELL_GAP: usize = 2;
 
-pub(super) fn draw(frame: &mut Frame<'_>, data: &Pane, mut area: Rect) -> Vec<(Rect, usize)> {
-    let cards = area.width >= 84 && area.height >= FRAME_HEIGHT + CARD_HEIGHT;
-    let count = data.matches.len();
-    let ideal_height = if count == 0 {
-        5
-    } else if cards {
-        count
-            .div_ceil(2)
-            .saturating_mul(usize::from(CARD_HEIGHT + 1))
-            + usize::from(FRAME_HEIGHT - 1)
-    } else {
-        count + usize::from(FRAME_HEIGHT)
+/// Draws one tile per node of the partition selected in the table.
+pub(super) fn draw(frame: &mut Frame<'_>, data: &Pane, area: Rect) {
+    let selected = data.selected();
+    let nodes = match (selected, data.data.as_ref()) {
+        (Some(Record::Partition(part)), Some(Data::Overview { nodes, .. })) => {
+            partition_nodes(part, nodes)
+        }
+        _ => Vec::new(),
     };
-    area.height = area
-        .height
-        .min(u16::try_from(ideal_height).unwrap_or(u16::MAX));
 
     let block = pane("Partition heatmap", false);
     let inside = inset(block.inner(area), 1, 0);
     frame.render_widget(block, area);
-    if count == 0 {
+
+    let Some(Record::Partition(part)) = selected else {
         let message = if data.error.is_some() && data.data.is_none() {
             "Partition data unavailable"
         } else if data.data.is_none() {
@@ -57,232 +45,176 @@ pub(super) fn draw(frame: &mut Frame<'_>, data: &Pane, mut area: Rect) -> Vec<(R
             "No partitions to display"
         };
         frame.render_widget(Line::from(muted(message)).centered(), inside);
-        return Vec::new();
-    }
-
-    let [legend, grid] = Layout::vertical([Length(1), Fill(1)]).areas(inside);
-    let selected = data.table.selected().unwrap_or(0);
-    let shown = if cards {
-        draw_cards(frame, data, grid, selected)
-    } else {
-        draw_rows(frame, data, grid, selected)
+        return;
     };
 
-    let mut key = vec![
-        fg(GLYPHS[0], BLUE),
-        muted(" Used  "),
-        fg(GLYPHS[1], GREEN),
-        muted(" Idle  "),
-        fg(GLYPHS[2], AMBER),
-        muted(" Other"),
-    ];
-    if legend.width >= 52 {
-        key.push(muted("   ·   Share of each partition"));
+    let [legend, title, grid] = Layout::vertical([Length(1), Length(1), Fill(1)]).areas(inside);
+    let counts = counts(&nodes);
+    frame.render_widget(Line::from(key(counts, legend.width)), legend);
+    frame.render_widget(partition_title(part, nodes.len()), title);
+
+    if nodes.is_empty() {
+        frame.render_widget(Line::from(muted("No nodes in this partition")), grid);
+        return;
     }
-    let line = Line::from(key);
-    if shown.len() < count
-        && let (Some((_, first)), Some((_, last))) = (shown.first(), shown.last())
+
+    let cell = cell_width(&nodes);
+    let columns = columns(grid.width, cell);
+    let capacity = columns * usize::from(grid.height);
+    for (row, chunk) in nodes
+        .chunks(columns)
+        .take(usize::from(grid.height))
+        .enumerate()
     {
-        let position = format!("{}–{} of {count}", first + 1, last + 1);
-        if usize::from(legend.width) > line.width() + position.chars().count() + 1 {
-            frame.render_widget(Line::from(muted(position)).right_aligned(), legend);
-        }
+        let line = Rect::new(grid.x, grid.y + row as u16, grid.width, 1);
+        frame.render_widget(Line::from(tile_spans(chunk, cell, grid.width)), line);
     }
-    frame.render_widget(line, legend);
-    shown
-}
-
-fn draw_rows(
-    frame: &mut Frame<'_>,
-    data: &Pane,
-    area: Rect,
-    selected: usize,
-) -> Vec<(Rect, usize)> {
-    let names = (area.width / 3).clamp(8, 22);
-    let layout = Layout::horizontal([Length(names), Fill(1), Length(9)]);
-    let mut hits = Vec::new();
-    for (offset, index) in page(data.matches.len(), usize::from(area.height), selected).enumerate()
-    {
-        let Some(Record::Partition(part)) = data.row(data.matches[index]) else {
-            continue;
-        };
-        let row = Rect::new(area.x, area.y + offset as u16, area.width, 1);
-        let [label, map, total] = layout.areas(row);
-        let budget = usize::from(map.width / 2).min(24);
-        let tiles = proportional_tiles(allocation(part), budget);
-        frame.render_widget(partition_label(part, index == selected), label);
-        frame.render_widget(Line::from(tile_spans(tiles)), map);
-        frame.render_widget(
-            Line::from(muted(quantity(part.total))).right_aligned(),
-            total,
-        );
-        hits.push((row, index));
-    }
-    hits
-}
-
-fn draw_cards(
-    frame: &mut Frame<'_>,
-    data: &Pane,
-    area: Rect,
-    selected: usize,
-) -> Vec<(Rect, usize)> {
-    let groups = data.matches.len().div_ceil(2);
-    let shown = groups.min(usize::from(area.height / CARD_HEIGHT));
-    let row_gap = u16::from(usize::from(area.height) >= shown * usize::from(CARD_HEIGHT + 1) - 1);
-    let layout = Layout::horizontal([Fill(1), Length(4), Fill(1)]);
-    let mut hits = Vec::new();
-    for (offset, group) in page(groups, shown, selected / 2).enumerate() {
-        let y = area.y + offset as u16 * (CARD_HEIGHT + row_gap);
-        let row = Rect::new(area.x, y, area.width, CARD_HEIGHT);
-        let [left, _, right] = layout.areas(row);
-        for (col, card) in [left, right].into_iter().enumerate() {
-            let index = group * 2 + col;
-            let part = data
-                .matches
-                .get(index)
-                .and_then(|&matched| data.row(matched));
-            if let Some(Record::Partition(part)) = part {
-                draw_card(frame, part, card, index == selected);
-                hits.push((card, index));
-            }
-        }
-    }
-    hits
-}
-
-fn draw_card(frame: &mut Frame<'_>, part: &Partition, area: Rect, selected: bool) {
-    let [title, body] = Layout::vertical([Length(1), Fill(1)]).areas(area);
-    let state = nonempty(&part.state);
-    let total = format!(" · {} nodes", quantity(part.total));
-    let right_width = title
-        .width
-        .saturating_sub(12)
-        .min((state.chars().count() + total.len()) as u16);
-    let [label, details] = Layout::horizontal([Fill(1), Length(right_width)]).areas(title);
-    frame.render_widget(partition_label(part, selected), label);
-    let color = partition_color(&state);
-    frame.render_widget(
-        Line::from(vec![fg(state, color), muted(total)]).right_aligned(),
-        details,
-    );
-
-    let counts = allocation(part);
-    let mut remaining = proportional_tiles(counts, TILES_PER_ROW * usize::from(GRID_ROWS));
-    let [grid, shares] = Layout::horizontal([Length(20), Fill(1)]).areas(body);
-    for (line, ((label, count), color)) in LABELS.into_iter().zip(counts).zip(COLORS).enumerate() {
-        if part.total == 0 && line == 0 {
-            frame.render_widget(Line::from(muted("  No nodes")), grid);
-            break;
-        }
-
-        let mut available = TILES_PER_ROW;
-        let tiles = remaining.each_mut().map(|count| {
-            let shown = (*count).min(available);
-            *count -= shown;
-            available -= shown;
-            shown
-        });
-        let grid_row = Rect::new(grid.x + 2, grid.y + line as u16, grid.width - 2, 1);
-        let share_row = Rect::new(shares.x, shares.y + line as u16, shares.width, 1);
-        frame.render_widget(Line::from(tile_spans(tiles)), grid_row);
-        frame.render_widget(
-            Line::from(vec![
-                muted(format!("{label:<5} ")),
-                fg(format!("{:>4}", percentage(count, part.total)), color),
-            ]),
-            share_row,
-        );
+    if nodes.len() > capacity {
+        let hidden = format!("+{} more", nodes.len() - capacity);
+        frame.render_widget(Line::from(muted(hidden)).right_aligned(), title);
     }
 }
 
-fn partition_label(part: &Partition, selected: bool) -> Line<'_> {
-    let marker = if selected { "› " } else { "  " };
-    let name = if selected {
-        bold(part.name.as_str(), ACCENT)
-    } else {
-        fg(part.name.as_str(), TEXT)
-    };
-    Line::from(vec![fg(marker, ACCENT), name])
-}
-
-fn page(len: usize, capacity: usize, selected: usize) -> Range<usize> {
-    let width = len.min(capacity);
-    if width == 0 {
-        return 0..0;
-    }
-    let start = (selected / width * width).min(len - width);
-    start..start + width
-}
-
-fn tile_spans(tiles: [usize; 3]) -> Vec<Span<'static>> {
-    tiles
-        .into_iter()
-        .zip(GLYPHS)
-        .zip(COLORS)
-        .filter(|&((count, _), _)| count != 0)
-        .map(|((count, glyph), color)| fg(format!("{glyph} ").repeat(count), color))
+/// Nodes belonging to `part`, in the order Slurm reported them.
+fn partition_nodes<'a>(part: &Partition, nodes: &'a [Node]) -> Vec<&'a Node> {
+    nodes
+        .iter()
+        .filter(|node| node.partitions.contains(&part.name))
         .collect()
 }
 
-fn allocation(part: &Partition) -> [u64; 3] {
-    partition_meter(part.used, part.idle, part.total).map(|(count, _)| count)
-}
-
-fn percentage(count: u64, total: u64) -> String {
-    if total == 0 {
-        return "—".into();
-    }
-    let rounded = (u128::from(count) * 100 + u128::from(total / 2)) / u128::from(total);
-    match rounded {
-        0 if count > 0 => "<1%".into(),
-        100 if count < total => ">99%".into(),
-        _ => format!("{rounded}%"),
+/// Same buckets as the capacity summary: used (active), idle, and other.
+fn bucket(node: &Node) -> usize {
+    if node.state.active() {
+        0
+    } else if node.state == NodeState::Idle {
+        1
+    } else {
+        2
     }
 }
 
-fn proportional_tiles(counts: [u64; 3], budget: usize) -> [usize; 3] {
-    let total: u128 = counts.into_iter().map(u128::from).sum();
-    if total == 0 {
-        return [0; 3];
+fn counts(nodes: &[&Node]) -> [usize; 3] {
+    let mut counts = [0; 3];
+    for node in nodes {
+        counts[bucket(node)] += 1;
     }
+    counts
+}
 
-    let products = counts.map(|count| u128::from(count) * budget as u128);
-    let mut tiles = products.map(|product| (product / total) as usize);
-    let mut order = [0, 1, 2];
-    order.sort_by_key(|&index| std::cmp::Reverse(products[index] % total));
-    for index in order.into_iter().take(budget - tiles.iter().sum::<usize>()) {
-        tiles[index] += 1;
+/// Width of one cell: glyph, space, the longest node name, and the gap.
+fn cell_width(nodes: &[&Node]) -> usize {
+    let longest = nodes
+        .iter()
+        .map(|node| node.name.chars().count())
+        .max()
+        .unwrap_or(0);
+    2 + longest + CELL_GAP
+}
+
+/// How many cells fit in `width`; the last cell needs no trailing gap.
+fn columns(width: u16, cell: usize) -> usize {
+    ((usize::from(width) + CELL_GAP) / cell).max(1)
+}
+
+fn tile_spans(nodes: &[&Node], cell: usize, width: u16) -> Vec<Span<'static>> {
+    nodes
+        .iter()
+        .map(|node| {
+            let bucket = bucket(node);
+            let text = format!("{} {:<pad$}", GLYPHS[bucket], node.name, pad = cell - 2);
+            // A single cell wider than the pane is clipped instead of wrapping.
+            let text: String = text.chars().take(usize::from(width)).collect();
+            fg(text, COLORS[bucket])
+        })
+        .collect()
+}
+
+fn key(counts: [usize; 3], width: u16) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    for ((glyph, color), (label, count)) in GLYPHS
+        .into_iter()
+        .zip(COLORS)
+        .zip(LABELS.into_iter().zip(counts))
+    {
+        spans.push(fg(glyph, color));
+        spans.push(muted(if width >= 40 {
+            format!(" {label} {count}  ")
+        } else {
+            format!(" {label}  ")
+        }));
     }
-    tiles
+    if width >= 70 {
+        spans.push(muted("  ·  One tile per node"));
+    }
+    spans
+}
+
+fn partition_title<'a>(part: &'a Partition, nodes: usize) -> Line<'a> {
+    let state = nonempty(&part.state);
+    let color = partition_color(&state);
+    Line::from(vec![
+        bold(part.name.as_str(), ACCENT),
+        muted("  "),
+        fg(state, color),
+        muted(format!("  ·  {} nodes", quantity(nodes as u64))),
+    ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn tile_budget_is_equal_for_large_and_small_partitions() {
-        assert_eq!(proportional_tiles([54, 81, 7], 24), [9, 14, 1]);
-        assert_eq!(proportional_tiles([44, 31, 679], 24), [1, 1, 22]);
-        assert_eq!(proportional_tiles([1, 1, 0], 24), [12, 12, 0]);
-        assert_eq!(proportional_tiles([0, 0, 2], 24), [0, 0, 24]);
-        assert_eq!(proportional_tiles([0; 3], 24), [0; 3]);
+    fn node(name: &str, state: NodeState, partitions: &[&str]) -> Node {
+        Node {
+            name: name.into(),
+            state,
+            partitions: partitions.iter().map(|&p| p.into()).collect(),
+            ..Node::default()
+        }
     }
 
     #[test]
-    fn percentages_distinguish_small_shares_from_zero() {
-        assert_eq!(percentage(679, 754), "90%");
-        assert_eq!(percentage(1, 754), "<1%");
-        assert_eq!(percentage(753, 754), ">99%");
-        assert_eq!(percentage(0, 2), "0%");
-        assert_eq!(percentage(2, 2), "100%");
+    fn partition_nodes_keeps_only_members() {
+        let nodes = [
+            node("a", NodeState::Idle, &["x", "y"]),
+            node("b", NodeState::Down, &["y"]),
+            node("c", NodeState::Mixed, &["x"]),
+        ];
+        let part = Partition {
+            name: "x".into(),
+            ..Partition::default()
+        };
+        let names: Vec<_> = partition_nodes(&part, &nodes)
+            .iter()
+            .map(|node| node.name.as_str())
+            .collect();
+        assert_eq!(names, ["a", "c"]);
     }
 
     #[test]
-    fn page_tracks_the_selected_partition() {
-        assert_eq!(page(8, 3, 0), 0..3);
-        assert_eq!(page(8, 3, 7), 5..8);
-        assert_eq!(page(2, 8, 1), 0..2);
+    fn cells_fit_the_longest_name() {
+        let nodes = [
+            node("n1", NodeState::Idle, &[]),
+            node("cresco8-n042", NodeState::Idle, &[]),
+        ];
+        let refs: Vec<_> = nodes.iter().collect();
+        let cell = cell_width(&refs);
+        assert_eq!(cell, 2 + 12 + CELL_GAP);
+        assert_eq!(columns(100, cell), 6);
+        assert_eq!(columns(3, cell), 1);
+    }
+
+    #[test]
+    fn nodes_fall_into_used_idle_and_other() {
+        let nodes = [
+            node("a", NodeState::Allocated, &[]),
+            node("b", NodeState::Mixed, &[]),
+            node("c", NodeState::Idle, &[]),
+            node("d", NodeState::Drained, &[]),
+            node("e", NodeState::Down, &[]),
+        ];
+        let refs: Vec<_> = nodes.iter().collect();
+        assert_eq!(counts(&refs), [2, 1, 2]);
     }
 }

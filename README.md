@@ -68,7 +68,7 @@ If the default config is absent, the monitor starts in demo mode. See the
 
 | View | What you can inspect |
 | --- | --- |
-| **1 · Overview** | Partition availability, node allocation, time limits, and a heatmap of used, idle, and other nodes |
+| **1 · Overview** | Partition availability, node allocation, time limits, and a per-node heatmap of the selected partition |
 | **2 · Queue** | Running and pending jobs, elapsed time, and pending reasons |
 | **3 · History** | Up to 500 finished jobs from the past seven days and available accounting details |
 | **4 · Nodes** | Node states, CPU allocation, memory, partitions, and GPUs |
@@ -90,10 +90,10 @@ selection preview sits beside the full-height table. Press `Enter` for details
 at any size.
 
 On Overview, the partition table sits above the heatmap when space allows.
-The heatmap follows the table's filters and selection. Click a group of tiles
-to select its partition. Every partition uses the same grid size so you can
-compare the proportions of used, idle, and other nodes. The table shows the
-exact counts.
+The heatmap shows one tile per node of the partition selected in the table,
+colored as used, idle, or other, and updates as you move the selection. If the
+partition has more nodes than fit on screen, the title line shows how many are
+hidden.
 
 The dashboard inherits your terminal's ANSI palette and background, including
 the opacity set by your terminal profile. If a refresh fails, the last
